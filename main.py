@@ -5,6 +5,25 @@ def alpha(adj, comp, n):
     # Maximum independent set of G[comp] = maximum clique of the complement.
     # Tomita-style branch and bound: greedy colouring of the complement
     # (colour classes are cliques of G) bounds every branch.
+    # Leaf reduction first: a vertex of degree at most 1 is in some
+    # maximum independent set, together with neither of its neighbours.
+    add = 0
+    while comp:
+        leaf = -1
+        m = comp
+        while m:
+            lsb = m & -m
+            v = lsb.bit_length() - 1
+            if (adj[v] & comp).bit_count() <= 1:
+                leaf = v
+                break
+            m ^= lsb
+        if leaf < 0:
+            break
+        add += 1
+        comp &= ~(adj[leaf] | (1 << leaf))
+    if not comp:
+        return add
     cadj = [0] * n
     m = comp
     while m:
@@ -14,7 +33,7 @@ def alpha(adj, comp, n):
         m ^= lsb
     # Greedy incumbent: repeatedly take a vertex of most complement
     # neighbours left (fewest G-neighbours), a maximal independent set.
-    best = 0
+    best = add
     cand = comp
     while cand:
         bv = -1
@@ -61,7 +80,7 @@ def alpha(adj, comp, n):
                 if depth + ci + 1 <= best:
                     return
 
-    expand(comp, 0)
+    expand(comp, add)
     return best
 
 
@@ -147,12 +166,13 @@ def main():
         m = nums[pos + 1]
         pos += 2
         adj = [0] * n
-        for _ in range(m):
-            u = nums[pos]
-            v = nums[pos + 1]
-            pos += 2
+        end = pos + 2 * m
+        for i in range(pos, end, 2):
+            u = nums[i]
+            v = nums[i + 1]
             adj[u] |= 1 << v
             adj[v] |= 1 << u
+        pos = end
         append(str(solve_graph(n, adj)))
     stem = name[:-3] if name.endswith(".in") else name
     with open("/output/" + stem + ".out", "w") as fh:
