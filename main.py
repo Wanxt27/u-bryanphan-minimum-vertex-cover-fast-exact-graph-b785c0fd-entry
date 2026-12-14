@@ -1,8 +1,71 @@
 import os
 
 
+def alpha(adj, comp, n):
+    # Maximum independent set of G[comp] = maximum clique of the complement.
+    # Tomita-style branch and bound: greedy colouring of the complement
+    # (colour classes are cliques of G) bounds every branch.
+    cadj = [0] * n
+    m = comp
+    while m:
+        lsb = m & -m
+        v = lsb.bit_length() - 1
+        cadj[v] = comp & ~adj[v] & ~lsb
+        m ^= lsb
+    # Greedy incumbent: repeatedly take a vertex of most complement
+    # neighbours left (fewest G-neighbours), a maximal independent set.
+    best = 0
+    cand = comp
+    while cand:
+        bv = -1
+        bd = -1
+        mm = cand
+        while mm:
+            lsb = mm & -mm
+            v = lsb.bit_length() - 1
+            d = (cadj[v] & cand).bit_count()
+            if d > bd:
+                bd = d
+                bv = v
+            mm ^= lsb
+        best += 1
+        cand &= cadj[bv]
+
+    def expand(P, depth):
+        nonlocal best
+        classes = []
+        p = P
+        while p:
+            avail = p
+            cls = 0
+            while avail:
+                lsb = avail & -avail
+                cls |= lsb
+                p &= ~lsb
+                avail &= ~lsb
+                avail &= ~cadj[lsb.bit_length() - 1]
+            classes.append(cls)
+        for ci in range(len(classes) - 1, -1, -1):
+            if depth + ci + 1 <= best:
+                return
+            cls = classes[ci]
+            while cls:
+                lsb = cls & -cls
+                new_p = P & cadj[lsb.bit_length() - 1]
+                if new_p:
+                    expand(new_p, depth + 1)
+                elif depth + 1 > best:
+                    best = depth + 1
+                P &= ~lsb
+                cls &= ~lsb
+                if depth + ci + 1 <= best:
+                    return
+
+    expand(comp, 0)
+    return best
+
+
 def solve_graph(n, adj):
-    closed = [adj[i] | (1 << i) for i in range(n)]
     alive = 0
     for i in range(n):
         if adj[i]:
@@ -34,78 +97,41 @@ def solve_graph(n, adj):
             frontier = nxt
             side_a = not side_a
         alive &= ~comp
-        if bipartite:
-            left = []
-            m = color_a
-            while m:
-                lsb = m & -m
-                v = lsb.bit_length() - 1
-                left.append(((adj[v] & color_b).bit_count(), v))
-                m ^= lsb
-            left.sort()
-            match_to = [-1] * n
-            seen = [0] * n
-            stamp = 0
-
-            def augment(v):
-                nb = adj[v] & color_b
-                while nb:
-                    lsb = nb & -nb
-                    u = lsb.bit_length() - 1
-                    nb ^= lsb
-                    if seen[u] == stamp:
-                        continue
-                    seen[u] = stamp
-                    w = match_to[u]
-                    if w < 0 or augment(w):
-                        match_to[u] = v
-                        return True
-                return False
-
-            matched = 0
-            for _, v in left:
-                stamp += 1
-                if augment(v):
-                    matched += 1
-            answer += matched
+        if not bipartite:
+            answer += comp.bit_count() - alpha(adj, comp, n)
             continue
-        memo = {}
+        # Bipartite component: Koenig, cover = maximum matching (Kuhn).
+        left = []
+        m = color_a
+        while m:
+            lsb = m & -m
+            v = lsb.bit_length() - 1
+            left.append(((adj[v] & color_b).bit_count(), v))
+            m ^= lsb
+        left.sort()
+        match_to = [-1] * n
+        seen = [0] * n
+        stamp = 0
 
-        def alpha(mask):
-            add = 0
-            while mask:
-                leaf = -1
-                best_v = 0
-                best_d = -1
-                m = mask
-                while m:
-                    lsb = m & -m
-                    v = lsb.bit_length() - 1
-                    d = (adj[v] & mask).bit_count()
-                    if d <= 1:
-                        leaf = v
-                        break
-                    if d > best_d:
-                        best_d = d
-                        best_v = v
-                    m ^= lsb
-                if leaf >= 0:
-                    add += 1
-                    mask &= ~closed[leaf]
+        def augment(v):
+            nb = adj[v] & color_b
+            while nb:
+                lsb = nb & -nb
+                u = lsb.bit_length() - 1
+                nb ^= lsb
+                if seen[u] == stamp:
                     continue
-                break
-            if not mask:
-                return add
-            got = memo.get(mask)
-            if got is not None:
-                return add + got
-            take = alpha(mask & ~closed[best_v]) + 1
-            skip = alpha(mask & ~(1 << best_v))
-            rest = take if take >= skip else skip
-            memo[mask] = rest
-            return add + rest
+                seen[u] = stamp
+                w = match_to[u]
+                if w < 0 or augment(w):
+                    match_to[u] = v
+                    return True
+            return False
 
-        answer += comp.bit_count() - alpha(comp)
+        for _, v in left:
+            stamp += 1
+            if augment(v):
+                answer += 1
     return answer
 
 
@@ -115,6 +141,7 @@ def main():
         nums = list(map(int, fh.read().split()))
     pos = 1
     out = []
+    append = out.append
     for _ in range(nums[0]):
         n = nums[pos]
         m = nums[pos + 1]
@@ -126,7 +153,7 @@ def main():
             pos += 2
             adj[u] |= 1 << v
             adj[v] |= 1 << u
-        out.append(str(solve_graph(n, adj)))
+        append(str(solve_graph(n, adj)))
     stem = name[:-3] if name.endswith(".in") else name
     with open("/output/" + stem + ".out", "w") as fh:
         fh.write("\n".join(out) + "\n")
